@@ -44,6 +44,9 @@ jobs:
     runs-on: ubuntu-latest
     name: Morning Quality Check (Lighthouse)
 
+    env:
+      SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+
     outputs:
       date: ${{ steps.date.outputs.date }}
 
@@ -316,7 +319,7 @@ jobs:
               body: comment
             });
 
-      - name: Create morning report issue
+      - name: Create or update morning report issue
         if: github.event_name == 'schedule' && github.event.schedule == '0 0 * * *'
         uses: actions/github-script@v7
         with:
@@ -356,16 +359,42 @@ jobs:
             ---
             *自動生成レポート by GitHub Actions*`;
 
-            await github.rest.issues.create({
+            // 同じレポートの open な Issue があれば更新し、なければ1件だけ作る
+            const titlePrefix = '[品質レポート] 朝の定期チェック';
+            const openIssues = await github.paginate(github.rest.issues.listForRepo, {
               owner: context.repo.owner,
               repo: context.repo.repo,
-              title: `[品質レポート] 朝の定期チェック ${date}`,
-              body: issueBody,
-              labels: ['lighthouse', 'performance', 'automated']
+              state: 'open',
+              creator: 'github-actions[bot]',
+              per_page: 100
             });
+            const existing = openIssues
+              .filter(i => !i.pull_request && i.title.startsWith(titlePrefix))
+              .sort((a, b) => b.number - a.number)[0];
+
+            if (existing) {
+              await github.rest.issues.update({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: existing.number,
+                title: `${titlePrefix} ${date}`,
+                body: issueBody,
+                labels: ['lighthouse', 'performance', 'automated']
+              });
+              core.info(`Updated issue #${existing.number}`);
+            } else {
+              const created = await github.rest.issues.create({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                title: `${titlePrefix} ${date}`,
+                body: issueBody,
+                labels: ['lighthouse', 'performance', 'automated']
+              });
+              core.info(`Created issue #${created.data.number}`);
+            }
 
       - name: Notify Slack on morning check failure
-        if: failure() && github.event_name == 'schedule'
+        if: failure() && github.event_name == 'schedule' && env.SLACK_WEBHOOK_URL != ''
         uses: slackapi/slack-github-action@v2
         with:
           webhook-url: ${{ secrets.SLACK_WEBHOOK_URL }}
@@ -420,6 +449,9 @@ jobs:
       (github.event_name == 'workflow_dispatch' && (github.event.inputs.job_type == 'evening' || github.event.inputs.job_type == 'all'))
     runs-on: ubuntu-latest
     name: Evening Quality Check (Lint, Security, Safety)
+
+    env:
+      SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
 
     outputs:
       date: ${{ steps.date.outputs.date }}
@@ -521,7 +553,7 @@ jobs:
 
           git push origin HEAD:master
 
-      - name: Create evening report issue
+      - name: Create or update evening report issue
         uses: actions/github-script@v7
         with:
           script: |
@@ -608,13 +640,39 @@ jobs:
             if (parseInt(safetyIssues) > 0) labels.push('vulnerability');
             if (parseInt(ruffIssues) > 10) labels.push('code-quality');
 
-            await github.rest.issues.create({
+            // 同じレポートの open な Issue があれば更新し、なければ1件だけ作る
+            const titlePrefix = '[品質レポート] 夜の定期チェック';
+            const openIssues = await github.paginate(github.rest.issues.listForRepo, {
               owner: context.repo.owner,
               repo: context.repo.repo,
-              title: `[品質レポート] 夜の定期チェック ${date}`,
-              body: issueBody,
-              labels: labels
+              state: 'open',
+              creator: 'github-actions[bot]',
+              per_page: 100
             });
+            const existing = openIssues
+              .filter(i => !i.pull_request && i.title.startsWith(titlePrefix))
+              .sort((a, b) => b.number - a.number)[0];
+
+            if (existing) {
+              await github.rest.issues.update({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: existing.number,
+                title: `${titlePrefix} ${date}`,
+                body: issueBody,
+                labels: labels
+              });
+              core.info(`Updated issue #${existing.number}`);
+            } else {
+              const created = await github.rest.issues.create({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                title: `${titlePrefix} ${date}`,
+                body: issueBody,
+                labels: labels
+              });
+              core.info(`Created issue #${created.data.number}`);
+            }
 
       - name: Upload quality reports
         uses: actions/upload-artifact@v4
@@ -644,6 +702,7 @@ jobs:
       - name: Notify Slack on security issues
         if: |
           github.event_name == 'schedule' &&
+          env.SLACK_WEBHOOK_URL != '' &&
           (steps.bandit.outputs.bandit_issues > 0 || steps.safety.outputs.safety_issues > 0)
         uses: slackapi/slack-github-action@v2
         with:
@@ -704,7 +763,7 @@ jobs:
             }
 
       - name: Notify Slack on evening check failure
-        if: failure() && github.event_name == 'schedule'
+        if: failure() && github.event_name == 'schedule' && env.SLACK_WEBHOOK_URL != ''
         uses: slackapi/slack-github-action@v2
         with:
           webhook-url: ${{ secrets.SLACK_WEBHOOK_URL }}
