@@ -44,6 +44,9 @@ jobs:
     runs-on: ubuntu-latest
     name: Morning Quality Check (Lighthouse)
 
+    env:
+      SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+
     outputs:
       date: ${{ steps.date.outputs.date }}
 
@@ -365,7 +368,7 @@ jobs:
             });
 
       - name: Notify Slack on morning check failure
-        if: failure() && github.event_name == 'schedule'
+        if: failure() && github.event_name == 'schedule' && env.SLACK_WEBHOOK_URL != ''
         uses: slackapi/slack-github-action@v2
         with:
           webhook-url: ${{ secrets.SLACK_WEBHOOK_URL }}
@@ -420,6 +423,9 @@ jobs:
       (github.event_name == 'workflow_dispatch' && (github.event.inputs.job_type == 'evening' || github.event.inputs.job_type == 'all'))
     runs-on: ubuntu-latest
     name: Evening Quality Check (Lint, Security, Safety)
+
+    env:
+      SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
 
     outputs:
       date: ${{ steps.date.outputs.date }}
@@ -644,6 +650,7 @@ jobs:
       - name: Notify Slack on security issues
         if: |
           github.event_name == 'schedule' &&
+          env.SLACK_WEBHOOK_URL != '' &&
           (steps.bandit.outputs.bandit_issues > 0 || steps.safety.outputs.safety_issues > 0)
         uses: slackapi/slack-github-action@v2
         with:
@@ -704,7 +711,7 @@ jobs:
             }
 
       - name: Notify Slack on evening check failure
-        if: failure() && github.event_name == 'schedule'
+        if: failure() && github.event_name == 'schedule' && env.SLACK_WEBHOOK_URL != ''
         uses: slackapi/slack-github-action@v2
         with:
           webhook-url: ${{ secrets.SLACK_WEBHOOK_URL }}
